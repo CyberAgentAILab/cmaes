@@ -210,7 +210,7 @@ class CatCMA:
             assert np.allclose(np.sum(cat_param, axis=1), 1), (
                 "Each row in categorical distribution parameter must sum to 1"
             )
-            self._q = cat_param
+            self._q = np.array(cat_param, dtype=float, copy=True)
 
         self._q_min = (
             margin if margin is not None else (1 - 0.73 ** (1 / self._n_ca)) / (self._K - 1)
@@ -438,8 +438,9 @@ class CatCMA:
         # Appendix B in https://proceedings.mlr.press/v97/akimoto19a.html
         sl = []
         for i, K in enumerate(self._K):
-            q_i = self._q[i, : K - 1]
-            q_i_K = self._q[i, K - 1]
+            # Stabilize the Fisher denominators without changing the sampling prior.
+            q_i = np.maximum(self._q[i, : K - 1], _EPS)
+            q_i_K = max(self._q[i, K - 1], _EPS)
             s_i = 1.0 / np.sqrt(q_i) * ngrad[i, : K - 1]
             s_i += np.sqrt(q_i) * ngrad[i, : K - 1].sum() / (q_i_K + np.sqrt(q_i_K))
             sl += list(s_i)
