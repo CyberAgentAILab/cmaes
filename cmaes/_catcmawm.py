@@ -429,7 +429,7 @@ class CatCMAwM:
                 )
             if not np.allclose(np.sum(cat_param, axis=1), 1):
                 raise ValueError("Each row in categorical distribution parameter must sum to 1.")
-            self._q = cat_param
+            self._q = np.array(cat_param, dtype=float, copy=True)
 
         # margin value for categorical variables
         self._qmin = (1 - 0.73 ** (1 / (self._Nin + self._Nca))) / (self._K - 1)
@@ -790,8 +790,9 @@ class CatCMAwM:
         # Appendix B in https://proceedings.mlr.press/v97/akimoto19a.html
         sl = []
         for i, K in enumerate(self._K):
-            q_i = self._q[i, : K - 1]
-            q_i_K = self._q[i, K - 1]
+            # Stabilize the Fisher denominators without changing the sampling prior.
+            q_i = np.maximum(self._q[i, : K - 1], _EPS)
+            q_i_K = max(self._q[i, K - 1], _EPS)
             s_i = 1.0 / np.sqrt(q_i) * ngrad[i, : K - 1]
             s_i += np.sqrt(q_i) * ngrad[i, : K - 1].sum() / (q_i_K + np.sqrt(q_i_K))
             sl += list(s_i)
@@ -804,7 +805,8 @@ class CatCMAwM:
         # update of ASNG
         self._delta = self._delta_init / self._Delta
         beta = self._delta / (self._param_sum**0.5)
-        self._s = (1 - beta) * self._s + np.sqrt(beta * (2 - beta)) * ngrad_sqF / pnorm
+        normalizer = pnorm if pnorm > 0 else 1.0
+        self._s = (1 - beta) * self._s + np.sqrt(beta * (2 - beta)) * ngrad_sqF / normalizer
         self._gamma = (1 - beta) ** 2 * self._gamma + beta * (2 - beta)
         self._Delta *= np.exp(beta * (self._gamma - np.dot(self._s, self._s) / self._alpha_snr))
         self._Delta = min(self._Delta, self._Delta_max)
