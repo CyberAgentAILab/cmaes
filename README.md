@@ -375,6 +375,45 @@ The full source code is available [here](./examples/safecma.py).
 </details>
 
 
+#### JANUS for nonlinear least squares [Yu et al. 2026]
+
+When fitting a model to observations, each evaluation already produces a vector
+of residuals. [JANUS](https://arxiv.org/abs/2608.22862) uses recent vectors to
+estimate a local Jacobian. It uses this estimate both to refine a good solution
+and to explore directions in which the residuals change slowly.
+
+![CMA-ES and JANUS fit an exponential decay. Both searches zoom in on the true parameters as the median loss falls.](tools/janus.gif)
+
+Both searches start from the same distribution. The shaded region marks
+40 warm-up evaluations. The scatter plots follow seed 1 at the same zoom,
+while the curves show the median best loss across 20 seeds.
+With Matplotlib and Pillow installed, run `python -m tools.janus_visualizer`
+from the checkout to [reproduce the animation](tools/janus_visualizer.py).
+
+<details>
+<summary>Source code for a Rosenbrock example</summary>
+
+```python
+import numpy as np
+from cmaes import CMA, JANUS
+
+optimizer = JANUS(CMA(mean=np.array([-1.2, 1.0]), sigma=0.5, seed=42))
+for _ in range(30):
+    solutions = []
+    for _ in range(optimizer.population_size):
+        x = optimizer.ask()
+        residuals = np.array([1 - x[0], 10 * (x[1] - x[0] ** 2)])
+        solutions.append((x, residuals))
+    optimizer.tell(solutions)
+```
+
+Pass one signed residual per observation in a fixed order. The wrapped
+`CMA` ranks candidates by the sum of their squares. Guided candidates use
+existing population slots. See [the curve-fitting example](examples/janus.py)
+for a bounded problem.
+
+</details>
+
 #### Maximum a Posteriori CMA-ES [Hamano et al. 2024b]
 MAP-CMA is a method that is introduced to interpret the rank-one update in the CMA-ES from the perspective of the natural gradient.
 The rank-one update derived from the natural gradient perspective is extensible, and an additional term, called momentum update, appears in the update of the mean vector.
