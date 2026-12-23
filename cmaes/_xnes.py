@@ -199,9 +199,8 @@ class XNES:
         self._funhist_values[funhist_idx] = solutions[0][1]
         self._funhist_values[funhist_idx + 1] = solutions[-1][1]
 
-        z_k = np.array(
-            [np.linalg.inv(self._sigma * self._B).dot(s[0] - self._mean) for s in solutions]
-        )
+        offsets = np.array([s[0] for s in solutions]) - self._mean
+        z_k = np.linalg.solve(self._sigma * self._B, offsets.T).T
 
         # natural gradient estimation in local coordinate
         G_delta = np.sum(
