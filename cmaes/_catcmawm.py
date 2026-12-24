@@ -313,7 +313,7 @@ class CatCMAwM:
                 raise ValueError(
                     f"Invalid shape of mean: expected length {self._Nmi}, but got {len(mean)}."
                 )
-            self._mean = mean
+            self._mean = np.array(mean, dtype=float)
 
         assert np.all(np.abs(self._mean) < _MEAN_MAX), (
             f"Abs of all elements of mean vector must be less than {_MEAN_MAX}."
@@ -339,7 +339,7 @@ class CatCMAwM:
                     f"Invalid shape of covariance matrix: expected "
                     f"({self._Nmi}, {self._Nmi}), but got {cov.shape}."
                 )
-            self._C = cov
+            self._C = np.array(cov, dtype=float)
 
         self._D: Optional[np.ndarray] = None
         self._B: Optional[np.ndarray] = None
@@ -429,7 +429,7 @@ class CatCMAwM:
                 )
             if not np.allclose(np.sum(cat_param, axis=1), 1):
                 raise ValueError("Each row in categorical distribution parameter must sum to 1.")
-            self._q = cat_param
+            self._q = np.array(cat_param, dtype=float)
 
         # margin value for categorical variables
         self._qmin = (1 - 0.73 ** (1 / (self._Nin + self._Nca))) / (self._K - 1)
