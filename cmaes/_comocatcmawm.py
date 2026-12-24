@@ -208,7 +208,7 @@ class COMOCatCMAwM:
             return kernels
 
         if x_space is not None:
-            x_range = np.asarray(x_space, dtype=float)
+            x_range = np.array(x_space, dtype=float)
             if x_range.ndim != 2 or x_range.shape[1] != 2:
                 raise ValueError(
                     f"x_space must be a two-dimensional array with shape (n, 2), "
@@ -278,7 +278,8 @@ class COMOCatCMAwM:
         # width / 6 (continuous)
         # width / 5 (integer)
         width = upper_g - lower_g
-        init_cov = np.diag(width / np.where(np.arange(self._Nmi) < self._Nco, 6, 5))
+        init_std = width / np.where(np.arange(self._Nmi) < self._Nco, 6, 5)
+        init_cov = np.diag(init_std**2)
 
         kernels = [
             CatCMAwM(
