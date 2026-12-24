@@ -17,21 +17,27 @@ def main() -> None:
             seed=42,
         )
     )
+    budget, target = 300, 1e-6
+    evaluations = 0
     best_error = np.inf
     best_params = None
-    for _ in range(50):
-        solutions = []
-        for _ in range(optimizer.population_size):
-            x = optimizer.ask()
-            residuals = x[0] * np.exp(-x[1] * times) - observations
-            solutions.append((x, residuals))
-            error = float(residuals @ residuals)
-            if error < best_error:
-                best_error, best_params = error, x
-        optimizer.tell(solutions)
-        if optimizer.should_stop():
+    while evaluations + optimizer.population_size <= budget:
+        points = np.array([optimizer.ask() for _ in range(optimizer.population_size)])
+        amplitude, rate = points.T
+        # One row per candidate, one column per observation.
+        predictions = amplitude[:, None] * np.exp(-rate[:, None] * times)
+        residuals = predictions - observations
+        optimizer.tell(list(zip(points, residuals)))
+        evaluations += len(points)
+
+        scores = np.sum(residuals**2, axis=1)
+        i = np.argmin(scores)
+        if scores[i] < best_error:
+            best_error, best_params = float(scores[i]), points[i]
+        if best_error <= target or optimizer.should_stop():
             break
 
+    print(f"Evaluations: {evaluations}")
     print(f"Amplitude and decay rate: {best_params}")
     print(f"Sum of squared residuals: {best_error:.3g}")
 

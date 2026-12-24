@@ -411,8 +411,9 @@ for _ in range(30):
 
 Pass one signed residual per observation in a fixed order. The wrapped
 `CMA` ranks candidates by the sum of their squares. Guided candidates use
-existing population slots. See [the curve-fitting example](examples/janus.py)
-for a bounded problem.
+existing population slots. The [curve-fitting example](examples/janus.py)
+evaluates a whole population in one NumPy call and stops when the best
+error reaches the target or the budget cannot cover another population.
 
 </details>
 
