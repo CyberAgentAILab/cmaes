@@ -13,26 +13,43 @@ from ._cma import CMA
 def _fit(
     points: np.ndarray, residuals: np.ndarray, damping: float
 ) -> tuple[Optional[np.ndarray], Optional[np.ndarray]]:
-    """Return a Gauss-Newton proposal and a unit-trace exploration factor."""
-    if np.all(residuals == residuals[0]):
+    """Fit a projected step and, with full coverage, an exploration factor."""
+    # Center on an inverse-error-weighted average so that each observation
+    # contributes equally in norm, without discarding residual signs.
+    magnitude = np.max(np.abs(residuals))
+    if magnitude == 0 or np.all(residuals == residuals[0]):
         return None, None
-    # Standardize the ridge regression, then undo the scaling for the step.
-    scale = points.std(axis=0) + 1e-9
-    z = (points - points.mean(axis=0)) / scale
-    lhs = z.T @ z + np.eye(z.shape[1])
-    rhs = z.T @ (residuals - residuals.mean(axis=0))
-    jac = np.linalg.solve(lhs, rhs).T / scale
-    if not np.any(jac):
+    errors = residuals / magnitude
+    norms = np.linalg.norm(errors, axis=1)
+    if norms.min() == 0:
         return None, None
+    weights = norms.min() / norms
+    weights /= weights.sum()
+    dx = points - points[0]
+    dr = errors - errors[0]
+    dx -= weights @ dx
+    dr -= weights @ dr
 
-    # Reuse the eigensystem for both proposals, without forming an inverse.
+    # Restrict the inverse to parameter directions the samples identify.
+    u, s, vt = np.linalg.svd(dx, full_matrices=False)
+    rank = np.count_nonzero(s > max(dx.shape) * np.finfo(float).eps * s[0])
+    if not rank:
+        return None, None
+    response = u[:, :rank].T @ dr
+    # Ignore roundoff when the observed change is orthogonal to the fit.
+    cutoff = max(dr.shape) * np.finfo(float).eps * np.linalg.norm(dr)
+    left, gain, right = np.linalg.svd(response, full_matrices=False)
+    keep = gain > cutoff
+    if not np.any(keep):
+        return None, None
+    coeff = left[:, keep] @ ((right[keep] @ (weights @ errors)) / gain[keep])
+    proposal = weights @ points - (coeff * s[:rank]) @ vt[:rank]
+    if rank < points.shape[1]:
+        return proposal, None
+    jac = (response.T / s) @ vt * magnitude
     values, axes = np.linalg.eigh(jac.T @ jac)
     weights = 1.0 / (np.maximum(values, 0.0) + damping)
-    best = np.argmin(np.sum(residuals**2, axis=1))
-    gradient = jac.T @ residuals[best]
-    step = axes @ (weights * (axes.T @ gradient))
-    factor = axes * np.sqrt(weights / weights.sum())
-    return points[best] - step, factor
+    return proposal, axes * np.sqrt(weights / weights.sum())
 
 
 class JANUS:
@@ -43,9 +60,9 @@ class JANUS:
     points by the sum of squared residuals. For nonnegative loss terms,
     pass their square roots. Keep the residual order fixed across evaluations.
 
-    The first fit uses at least half a window. On each fit, one slot is
-    reserved for a damped Gauss-Newton step. A fraction of the population
-    explores using the same local model, including between fits. At least
+    Each fit uses one slot for a least-squares step in the directions
+    spanned by recent samples. Once these span the parameter space, a
+    fraction of the population also explores using the fitted metric. At least
     one slot is always left to CMA. No extra objective calls are required.
 
     Args:
@@ -53,7 +70,7 @@ class JANUS:
         window: Number of recent observations retained (default max(80, 4 * population_size)).
         interval: Number of generations between fits.
         fraction: Fraction of slots for exploration (0 for refinement only).
-        damping: Positive regularization of the local curvature matrix.
+        damping: Positive regularization of the exploration metric.
 
     Reference:
         Yu et al., JANUS: Online Jacobian-Aligned Infill for Black-Box
@@ -65,7 +82,7 @@ class JANUS:
         optimizer: CMA,
         *,
         window: Optional[int] = None,
-        interval: int = 4,
+        interval: int = 1,
         fraction: float = 0.4,
         damping: float = 1.0,
     ) -> None:
@@ -85,7 +102,6 @@ class JANUS:
 
         self.optimizer = optimizer
         self._history: deque[tuple[np.ndarray, np.ndarray]] = deque(maxlen=window)
-        self._start = max(size, (window + 1) // 2)
         self._interval = interval
         self._explore = min(round(size * fraction), size - 2)
         self._damping = damping
@@ -156,7 +172,7 @@ class JANUS:
         self._history.extend(zip(points, errors))
         self._asked = 0
         self._proposal = None
-        if len(self._history) >= self._start and self.generation % self._interval == 0:
+        if self.generation % self._interval == 0:
             xs, rs = zip(*self._history)
             try:
                 with np.errstate(over="raise", divide="raise", invalid="raise"):

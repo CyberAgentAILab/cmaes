@@ -379,13 +379,15 @@ The full source code is available [here](./examples/safecma.py).
 
 When fitting a model to observations, each evaluation already produces a vector
 of residuals. [JANUS](https://arxiv.org/abs/2608.22862) uses recent vectors to
-estimate a local Jacobian. It uses this estimate both to refine a good solution
-and to explore directions in which the residuals change slowly.
+take a least-squares step in the directions those samples span. It can propose
+a correction after one population, even with fewer points than parameters.
+Once the samples span the full space, the fitted Jacobian also guides
+exploration toward directions in which the residuals change slowly.
 
 ![CMA-ES and JANUS fit an exponential decay. Both searches zoom in on the true parameters as the median loss falls.](tools/janus.gif)
 
 Both searches start from the same distribution. The shaded region marks
-40 warm-up evaluations. The scatter plots follow seed 1 at the same zoom,
+10 warm-up evaluations. The scatter plots follow seed 1 at the same zoom,
 while the curves show the median best loss across 20 seeds.
 With Matplotlib and Pillow installed, run `python -m tools.janus_visualizer`
 from the checkout to [reproduce the animation](tools/janus_visualizer.py).

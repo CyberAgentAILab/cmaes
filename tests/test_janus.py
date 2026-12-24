@@ -16,15 +16,27 @@ class TestJANUS(TestCase):
         x = np.array([[1, 0], [-1, 0], [0, 1], [0, -1]], dtype=float)
         residuals = x * [4, 1] - [3, 0]
         proposal, factor = _fit(x, residuals, 1.0)
-        # The standardized ridge fit shrinks both slopes by 4/5.
-        j = np.diag([3.2, 0.8])
+        j = np.diag([4.0, 1.0])
         inverse = np.linalg.inv(j.T @ j + np.eye(2))
-        np.testing.assert_allclose(proposal, x[0] - inverse @ j.T @ residuals[0])
-        np.testing.assert_allclose(factor @ factor.T, inverse / np.trace(inverse))
+        np.testing.assert_allclose(proposal, [0.75, 0.0], atol=1e-13)
+        np.testing.assert_allclose(factor @ factor.T, inverse / np.trace(inverse), atol=1e-13)
+
+    def test_projected_step_before_full_rank(self):
+        x = np.array([[0, 0, 2], [1, 0, 2], [0, 1, 2], [0, 1, 2]], dtype=float)
+        errors = x[:, :2] - [0.25, 0.5]
+        for scale in [1e-120, 1.0, 1e120]:
+            proposal, factor = _fit(x, scale * errors, 1.0)
+            np.testing.assert_allclose(proposal, [0.25, 0.5, 2.0], atol=1e-13)
+            self.assertIsNone(factor)
+
+    def test_constant_and_exact_data(self):
+        x = np.array([[1.0], [2.0], [3.0]])
+        for errors in [np.ones_like(x), x - 2.0]:
+            self.assertEqual(_fit(x, errors, 1.0), (None, None))
 
     def test_warmup_matches_cma(self):
         baseline = make_cma()
-        guided = JANUS(make_cma())
+        guided = JANUS(make_cma(), interval=4)
         for _ in range(4):
             points = [guided.ask() for _ in range(guided.population_size)]
             np.testing.assert_array_equal(points, [baseline.ask() for _ in points])
