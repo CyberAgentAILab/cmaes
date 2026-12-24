@@ -177,6 +177,11 @@ class UHVIArchive2D:
         sp = self._to_point(s)
         rp = self._to_point(r)
 
+        # Only the front points in the reference domain contribute to the hypervolume.
+        inside = [p for p in self.front if self._in_domain(p, rp)]
+        if len(inside) < len(self.front):
+            return UHVIArchive2D(np.array(inside)).uhvi(s, r)
+
         # Exact match on the current front -> zero improvement.
         for p in self.front:
             if p == sp:
@@ -185,6 +190,10 @@ class UHVIArchive2D:
         dist = self._distance_to_pareto_front(sp, rp)
         if dist > 0.0:
             return -dist
+
+        # Weakly dominated points on the front line improve nothing.
+        if self._dominated_or_equal_by_front(sp):
+            return 0.0
 
         # Non-dominated and in the reference domain -> hypervolume improvement (HVI).
         i0 = bisect_left(self.front, sp)
