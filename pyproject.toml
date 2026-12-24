@@ -103,7 +103,7 @@ dev = [
 ]
 optional = [
     # for Safe CMA-ES
-    "torch",
+    "torch<2.16",
     "gpytorch",
     # for CMA with margin
     "scipy",
