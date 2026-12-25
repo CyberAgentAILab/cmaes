@@ -332,9 +332,7 @@ class DXNESIC:
         # emphasizing expansion
         e, v = np.linalg.eigh(bBBT)
         tau_vec = [
-            (v[:, i].reshape(self._n_dim, 1).T @ aBBT @ v[:, i].reshape(self._n_dim, 1))
-            / (v[:, i].reshape(self._n_dim, 1).T @ bBBT @ v[:, i].reshape(self._n_dim, 1))
-            - 1
+            float(v[:, i] @ aBBT @ v[:, i]) / float(v[:, i] @ bBBT @ v[:, i]) - 1
             for i in range(self._n_dim)
         ]
         flg_tau = [1.0 if tau_vec[i] > 0 else 0.0 for i in range(self._n_dim)]
