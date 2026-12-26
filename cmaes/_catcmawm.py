@@ -908,7 +908,7 @@ class CatCMAwM:
             return False
 
         B, D = self._eigen_decomposition()
-        dC = np.diag(self._C)
+        std = np.sqrt(np.diag(self._C))
 
         # Stop if the range of function values of the recent generation is below tolfun.
         if (
@@ -919,7 +919,7 @@ class CatCMAwM:
 
         # Stop if the std of the normal distribution is smaller than tolx
         # in all coordinates and pc is smaller than tolx in all components.
-        if np.all(self._sigma * dC < self._tolx) and np.all(self._sigma * self._pc < self._tolx):
+        if np.all(self._sigma * std < self._tolx) and np.all(self._sigma * self._pc < self._tolx):
             return True
 
         # Stop if detecting divergent behavior.
@@ -928,7 +928,7 @@ class CatCMAwM:
 
         # No effect coordinates: stop if adding 0.2-standard deviations
         # in any single coordinate does not change m.
-        if np.any(self._mean == self._mean + (0.2 * self._sigma * np.sqrt(dC))):
+        if np.any(self._mean == self._mean + (0.2 * self._sigma * std)):
             return True
 
         # No effect axis: stop if adding 0.1-standard deviation vector in
