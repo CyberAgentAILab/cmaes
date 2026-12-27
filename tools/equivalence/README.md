@@ -4,6 +4,8 @@ This check detects bitwise differences in the observed optimization trajectories
 branch and a pull request. Both implementations run independently under the same environment,
 with the same benchmark configuration and random seed.
 
+While the generated reports are publicly accessible, the equivalence check should only be triggered by the development team. Contributors do not need to run this check for their PRs.
+
 ## Usage
 
 After **Run tests and linters** and **Run examples** (if triggered) pass for the PR commit,
