@@ -1,0 +1,206 @@
+name: Equivalence check
+run-name: Equivalence check (PR #${{ github.event.pull_request.number }}, ${{ github.event.label.name }})
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: equivalence-${{ github.event.pull_request.number }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    if: startsWith(github.event.label.name, 'equivalence:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: read
+    outputs:
+      algorithm: ${{ steps.check.outputs.algorithm }}
+    steps:
+      - name: Check the label and existing tests
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABEL: ${{ github.event.label.name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          if [[ ! "$LABEL" =~ ^equivalence:([A-Za-z][A-Za-z0-9_]*)$ ]]; then
+            echo "::error::Invalid equivalence label."
+            exit 1
+          fi
+          algorithm=${BASH_REMATCH[1]}
+
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+          if ! jq -e --arg base "$BASE_SHA" --arg head "$HEAD_SHA" '
+            .state == "open" and .base.sha == $base and .head.sha == $head
+          ' <<< "$pr" > /dev/null; then
+            echo "::error::The PR changed after the label was added. Review it and add the label again."
+            exit 1
+          fi
+
+          # Examples can be skipped by their path filter, but not if those paths changed.
+          changed_files=$(jq -er '.changed_files | select(type == "number" and . >= 0 and floor == .)' <<< "$pr")
+          if (( changed_files > 3000 )); then
+            echo "::error::Too many changed files to verify the examples path filter."
+            exit 1
+          fi
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          examples_required=false
+          if grep -Eq '^(examples/.*\.py|cmaes/.*\.py|\.github/workflows/examples\.yml)$' <<< "$files"; then
+            examples_required=true
+          fi
+
+          runs=$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" \
+            --jq '.workflow_runs[]')
+          for workflow in tests.yml examples.yml; do
+            latest=$(jq -sc --arg path ".github/workflows/$workflow" \
+              --arg repo "$HEAD_REPO" --arg ref "$HEAD_REF" --argjson number "$PR_NUMBER" '
+              map(select((.path | split("@")[0]) == $path
+                and .head_repository.full_name == $repo and .head_branch == $ref
+                and ((.pull_requests // []) | length == 0 or any(.[]; .number == $number))))
+              | max_by(.id)
+            ' <<< "$runs")
+            if [[ "$workflow" == examples.yml && "$latest" == null && "$examples_required" == false ]]; then
+              continue
+            fi
+            if ! jq -e '.status == "completed" and .conclusion == "success"' \
+              <<< "$latest" > /dev/null; then
+              echo "::error::$workflow has not passed for this PR head. Add the label again after it passes."
+              exit 1
+            fi
+          done
+          echo "algorithm=$algorithm" >> "$GITHUB_OUTPUT"
+
+  compare:
+    needs: gate
+    name: compare (${{ needs.gate.outputs.algorithm }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      ALGORITHM: ${{ needs.gate.outputs.algorithm }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      BLIS_NUM_THREADS: '1'
+      VECLIB_MAXIMUM_THREADS: '1'
+      PYTHONHASHSEED: '0'
+    steps:
+      - name: Check out the base
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: equivalence-base
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Check out the pull request
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: equivalence-pr
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Select benchmark definitions
+        run: |
+          if [[ "$(git -C equivalence-base rev-parse HEAD)" != "$BASE_SHA" || "$(git -C equivalence-pr rev-parse HEAD)" != "$HEAD_SHA" ]]; then
+            echo "::error::The checked-out commits do not match the label event."
+            exit 1
+          fi
+          benchmark_dir="$GITHUB_WORKSPACE/equivalence-base/tools/equivalence"
+          benchmark_sha="$BASE_SHA"
+          # Bootstrap the initial installation only from a same-repository PR.
+          if [[ ! -e "$benchmark_dir" && ! -L "$benchmark_dir" && "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]; then
+            benchmark_dir="$GITHUB_WORKSPACE/equivalence-pr/tools/equivalence"
+            benchmark_sha="$HEAD_SHA"
+            echo "::notice::Using PR benchmark definitions for the initial installation."
+          fi
+          if [[ ! -f "$benchmark_dir/record.py" || ! -f "$benchmark_dir/compare.py" || ! -f "$benchmark_dir/benchmarks/${ALGORITHM,,}.py" ]]; then
+            echo "::error::Benchmark definitions are not available in the selected revision."
+            exit 1
+          fi
+          {
+            echo "BENCHMARK_DIR=$benchmark_dir"
+            echo "BENCHMARK_SHA=$benchmark_sha"
+          } >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - name: Prepare a common Python environment
+        working-directory: equivalence-base
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/equivalence-venv"
+          python="$RUNNER_TEMP/equivalence-venv/bin/python"
+          uv pip install --python "$python" numpy scipy
+          "$python" "$BENCHMARK_DIR/record.py" "$ALGORITHM" --requirements \
+            > "$RUNNER_TEMP/equivalence-requirements.txt"
+          if [ -s "$RUNNER_TEMP/equivalence-requirements.txt" ]; then
+            uv pip install --python "$python" -r "$RUNNER_TEMP/equivalence-requirements.txt"
+          fi
+          echo "PYTHON=$python" >> "$GITHUB_ENV"
+      - name: Record the execution environment
+        run: |
+          {
+            echo "Benchmark definitions: $BENCHMARK_SHA"
+            echo "Base: $BASE_SHA"
+            echo "PR #$PR_NUMBER: $HEAD_SHA"
+            echo "Algorithm: $ALGORITHM"
+            echo "Runner: $RUNNER_OS $RUNNER_ARCH"
+            "$PYTHON" --version
+            "$PYTHON" -c 'import numpy as np; np.show_config()'
+            uv pip list --python "$PYTHON"
+          } > environment.txt
+      - name: Record the base
+        run: PYTHONPATH="$GITHUB_WORKSPACE/equivalence-base" "$PYTHON" "$BENCHMARK_DIR/record.py" "$ALGORITHM" base.npz
+      - name: Record the pull request
+        run: PYTHONPATH="$GITHUB_WORKSPACE/equivalence-pr" "$PYTHON" "$BENCHMARK_DIR/record.py" "$ALGORITHM" pr.npz
+      - name: Compare
+        run: |
+          "$PYTHON" "$BENCHMARK_DIR/compare.py" base.npz pr.npz > report.md
+          if [[ ! -s report.md ]]; then
+            echo "::error::No comparison report was generated."
+            exit 1
+          fi
+          if [ "$(wc -c < report.md)" -le 950000 ]; then
+            cat report.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            sed '/^### Error charts$/,$d' report.md >> "$GITHUB_STEP_SUMMARY"
+            echo "Error charts omitted due to the summary size limit. See the raw NPZ records." \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
+          for file in base.npz pr.npz environment.txt; do
+            if [[ ! -f "$file" || -L "$file" || ! -s "$file" ]]; then
+              echo "::error::Missing or invalid artifact file: $file"
+              exit 1
+            fi
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: equivalence-${{ needs.gate.outputs.algorithm }}
+          path: |
+            base.npz
+            pr.npz
+            environment.txt
+          if-no-files-found: error
+          include-hidden-files: false
+          retention-days: 14
