@@ -453,8 +453,8 @@ class SafeCMA:
             sampled_z_points = (prev_x - self._mean).dot(invSqrtC) / self._sigma
 
             # radius: radius of trust region around evaluated points
-            slack = self.safety_threshold[:, None, None] - prev_safe_evals[None, :, :]
-            radius = np.min(slack / self.lipschitz_constant[:, None, None], axis=(0, 2))  # (eq.13)
+            slack = self.safety_threshold - prev_safe_evals
+            radius = np.min(slack / self.lipschitz_constant, axis=1)  # (eq.13)
 
             radius[radius < 0] = -np.inf
             # dist: distance between current samples and evaluated points
