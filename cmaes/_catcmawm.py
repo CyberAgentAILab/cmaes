@@ -331,6 +331,11 @@ class CatCMAwM:
             # width / 6 (continuous)
             # width / 5 (integer)
             width = np.minimum(self._mean - lower_g, upper_g - self._mean)
+            # A mean exactly on a bound (or on an end value of z_space) gives
+            # width 0, hence zero variance, and ask() returns NaN after the
+            # first tell(). Fall back to half the range, the width a centred
+            # mean gets, so such a mean still yields a working optimizer.
+            width = np.where(width == 0, (upper_g - lower_g) / 2, width)
             width /= np.where(np.arange(self._Nmi) < self._Nco, 6, 5)
             self._C = np.diag(np.where(np.isfinite(width), width**2, 1.0))
         else:
