@@ -353,7 +353,7 @@ class COMOCatCMAwM:
         if ker._use_gaussian:
             v_raw = ker._mean
             if ker._use_continuous:
-                x = ker._mean[ker._continuous_idx]
+                x = ker._repair_continuous_params(ker._mean[ker._continuous_idx])
             if ker._use_integer:
                 z = ker._discretization(ker._mean[ker._discrete_idx])
         if ker._use_categorical:
