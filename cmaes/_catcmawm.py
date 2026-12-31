@@ -244,6 +244,9 @@ class CatCMAwM:
 
         # discretization thresholds
         self._z_lim = (self._z_space[:, 1:] + self._z_space[:, :-1]) / 2
+        # Pad shorter rows with their largest threshold.
+        for i, row in enumerate(z_space):
+            self._z_lim[i, len(row) - 1 :] = self._z_lim[i, len(row) - 2]
 
         # margin value for integer variables
         self._alpha = 1 - 0.73 ** (1 / (self._Nin + self._Nca))
