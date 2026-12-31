@@ -21,6 +21,16 @@ class TestJANUS(TestCase):
         np.testing.assert_allclose(proposal, [0.75, 0.0], atol=1e-13)
         np.testing.assert_allclose(factor @ factor.T, inverse / np.trace(inverse), atol=1e-13)
 
+    def test_automatic_damping_is_independent_of_residual_units(self):
+        x = np.array([[1, 0], [-1, 0], [0, 1], [0, -1]], dtype=float)
+        errors = x * [4, 1] - [3, 0] + 0.2 * x**2
+        point, factor = _fit(x, errors, None)
+        self.assertIsNotNone(factor)
+        for scale in (1e-120, 1000, 1e120):
+            other, scaled = _fit(x, errors * scale, None)
+            np.testing.assert_allclose(other, point, atol=1e-12)
+            np.testing.assert_allclose(scaled @ scaled.T, factor @ factor.T, atol=1e-12)
+
     def test_projected_step_before_full_rank(self):
         x = np.array([[0, 0, 2], [1, 0, 2], [0, 1, 2], [0, 1, 2]], dtype=float)
         errors = x[:, :2] - [0.25, 0.5]

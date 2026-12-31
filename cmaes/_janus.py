@@ -11,7 +11,7 @@ from ._cma import CMA
 
 
 def _fit(
-    points: np.ndarray, residuals: np.ndarray, damping: float
+    points: np.ndarray, residuals: np.ndarray, damping: Optional[float]
 ) -> tuple[Optional[np.ndarray], Optional[np.ndarray]]:
     """Fit a projected step and, with full coverage, an exploration factor."""
     # Center on an inverse-error-weighted average so that each observation
@@ -46,9 +46,17 @@ def _fit(
     proposal = weights @ points - (coeff * s[:rank]) @ vt[:rank]
     if rank < points.shape[1]:
         return proposal, None
-    jac = (response.T / s) @ vt * magnitude
+    jac = (response.T / s) @ vt
+    if damping is not None:
+        jac *= magnitude
     values, axes = np.linalg.eigh(jac.T @ jac)
-    weights = 1.0 / (np.maximum(values, 0.0) + damping)
+    values = np.maximum(values, 0.0)
+    if damping is None:
+        # Relative damping keeps the sampling shape independent of residual units.
+        unexplained = dr - u @ response
+        ratio = np.sum(unexplained**2) / np.sum(dr**2)
+        damping = max(1e-6, ratio) * values.mean()
+    weights = 1.0 / (values + damping)
     return proposal, axes * np.sqrt(weights / weights.sum())
 
 
@@ -70,7 +78,9 @@ class JANUS:
         window: Number of recent observations retained (default max(80, 4 * population_size)).
         interval: Number of generations between fits.
         fraction: Fraction of slots for exploration (0 for refinement only).
-        damping: Positive regularization of the exploration metric.
+        damping: By default use the unexplained fraction of residual variation
+            times the mean curvature, with a relative floor of 1e-6. A positive
+            value fixes the damping in the original residual units.
 
     Reference:
         Yu et al., JANUS: Online Jacobian-Aligned Infill for Black-Box
@@ -84,7 +94,7 @@ class JANUS:
         window: Optional[int] = None,
         interval: int = 1,
         fraction: float = 0.4,
-        damping: float = 1.0,
+        damping: Optional[float] = None,
     ) -> None:
         size = optimizer.population_size
         if size < 2:
@@ -97,7 +107,7 @@ class JANUS:
             raise ValueError("interval must be a positive integer")
         if not 0 <= fraction <= 1:
             raise ValueError("fraction must be between zero and one")
-        if not np.isfinite(damping) or damping <= 0:
+        if damping is not None and (not np.isfinite(damping) or damping <= 0):
             raise ValueError("damping must be finite and positive")
 
         self.optimizer = optimizer
